@@ -4,6 +4,8 @@ from flask import Flask, jsonify, request
 
 app = Flask(__name__)
 
+records = {}
+
 @app.post("/process-payment")
 def process_payment():
     idempotency_key = request.headers.get("Idempotency-Key", "").strip()
@@ -26,11 +28,27 @@ def process_payment():
     ):
         return jsonify({"error": "A positive amount and currency are required."}), 400
 
+    if idempotency_key in records:
+        saved = records[idempotency_key]
+        return (
+            jsonify(saved["body"]),
+            saved["status_code"],
+            {"X-Cache-Hit": "true"},
+        )
+
     time.sleep(2)
 
-    return jsonify({
+    response_body = {
         "message": f"Charged {amount:g} {currency.strip().upper()}"
-    }), 200
+    }
+    status_code = 200
+
+    records[idempotency_key] = {
+        "body": response_body,
+        "status_code": status_code,
+    }
+
+    return jsonify(response_body), status_code, {"X-Cache-Hit": "false"}
 
 if __name__ == "__main__":
     app.run(debug=True, threaded=True)
