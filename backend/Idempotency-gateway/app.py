@@ -1,11 +1,13 @@
 import json
 import time
+from threading import Condition
 
 from flask import Flask, jsonify, request
 
 app = Flask(__name__)
 
 records = {}
+records_changed = Condition()
 
 @app.post("/process-payment")
 def process_payment():
@@ -31,34 +33,55 @@ def process_payment():
 
     fingerprint = json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
-    if idempotency_key in records:
-        saved = records[idempotency_key]
+    with records_changed:
+        while idempotency_key in records:
+            saved = records[idempotency_key]
 
-        if saved["fingerprint"] != fingerprint:
-            return jsonify({
-                "error": "Idempotency-Key has already been used with a different request body."
-            }), 422
+            if saved["fingerprint"] != fingerprint:
+                return jsonify({
+                    "error": "Idempotency key already used for a different request body."
+                }), 422
 
-        return (
-            jsonify(saved["body"]),
-            saved["status_code"],
-            {"X-Cache-Hit": "true"},
-        )
+            if saved["state"] == "processing":
+                records_changed.wait()
+                continue
 
-    time.sleep(2)
+            return (
+                jsonify(saved["body"]),
+                saved["status_code"],
+                {"X-Cache-Hit": "true"},
+            )
 
-    response_body = {
-        "message": f"Charged {amount:g} {currency.strip().upper()}"
-    }
-    status_code = 200
+        record = {
+            "body": None,
+            "status_code": None,
+            "fingerprint": fingerprint,
+            "state": "processing",
+        }
+        records[idempotency_key] = record
 
-    records[idempotency_key] = {
-        "body": response_body,
-        "status_code": status_code,
-        "fingerprint": fingerprint,
-    }
+    try:
+        time.sleep(2)
 
-    return jsonify(response_body), status_code, {"X-Cache-Hit": "false"}
+        response_body = {
+            "message": f"Charged {amount:g} {currency.strip().upper()}"
+        }
+        status_code = 200
+
+        with records_changed:
+            record["body"] = response_body
+            record["status_code"] = status_code
+            record["state"] = "completed"
+            records_changed.notify_all()
+
+        return jsonify(response_body), status_code, {"X-Cache-Hit": "false"}
+
+    except Exception:
+        with records_changed:
+            if records.get(idempotency_key) is record:
+                del records[idempotency_key]
+            records_changed.notify_all()
+        raise
 
 if __name__ == "__main__":
     app.run(debug=True, threaded=True)
