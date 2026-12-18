@@ -1,3 +1,4 @@
+import json
 import time
 
 from flask import Flask, jsonify, request
@@ -28,8 +29,16 @@ def process_payment():
     ):
         return jsonify({"error": "A positive amount and currency are required."}), 400
 
+    fingerprint = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
     if idempotency_key in records:
         saved = records[idempotency_key]
+
+        if saved["fingerprint"] != fingerprint:
+            return jsonify({
+                "error": "Idempotency-Key has already been used with a different request body."
+            }), 422
+
         return (
             jsonify(saved["body"]),
             saved["status_code"],
@@ -46,6 +55,7 @@ def process_payment():
     records[idempotency_key] = {
         "body": response_body,
         "status_code": status_code,
+        "fingerprint": fingerprint,
     }
 
     return jsonify(response_body), status_code, {"X-Cache-Hit": "false"}
