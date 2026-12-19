@@ -19,12 +19,6 @@ python app.py
 
 Leave the server running. The API will be available at `http://127.0.0.1:5000`. This uses Flask's development server and is intended for local evaluation, not production deployment.
 
-Open a second terminal to send requests. 
-
-```bash
-curl -X POST http://127.0.0.1:5000/process-payment -H "Content-Type: application/json" -H "Idempotency-Key: order-123" -d '{"amount":100,"currency":"RWF"}'
-```
-
 ## API Documentation
 
 ### Process a payment
@@ -37,7 +31,7 @@ Required header:
 | --- | --- |
 | `Idempotency-Key` | A unique key identifying this payment attempt. |
 
-Request body must be a JSON object with a positive numeric `amount` and a non-empty string `currency`. Use the platform-specific command above as an example. Send it again with the same key and body to verify that the saved response is replayed.
+The request body must be a JSON object with a positive numeric `amount` and a non-empty string `currency`. See the user story examples below for sample requests and retry behavior.
 
 Successful response (`200 OK`):
 
@@ -54,6 +48,48 @@ If the same unexpired key is reused with a different request body, the API retur
 ```
 
 A missing `Idempotency-Key`, invalid JSON, or invalid `amount`/`currency` returns `400 Bad Request`. Identical requests received while the first is processing wait for that request to finish and then receive its saved response.
+
+## User Story Examples
+
+Open a second terminal to run these requests while the server is running. Stories 1–3 are sequential: use the same key for each request, and do not restart the server between them. Records are stored in memory and cleared when the app restarts.
+
+### User Story 1: The First Transaction (Happy Path)
+
+Send a valid payment using a new idempotency key:
+
+```bash
+curl -i -X POST http://127.0.0.1:5000/process-payment -H "Content-Type: application/json" -H "Idempotency-Key: story-order-123" -d '{"amount":100,"currency":"RWF"}'
+```
+
+Expect `200 OK`, the message `Charged 100 RWF`, and `X-Cache-Hit: false`.
+
+### User Story 2: The Duplicate Attempt (Idempotency Logic)
+
+Retry the same payment with the exact same key and body:
+
+```bash
+curl -i -X POST http://127.0.0.1:5000/process-payment -H "Content-Type: application/json" -H "Idempotency-Key: story-order-123" -d '{"amount":100,"currency":"RWF"}'
+```
+
+Expect the same successful response with `X-Cache-Hit: true`; the payment should not be processed again.
+
+### User Story 3: Different Request, Same Key (Fraud/Error Check)
+
+Reuse the Story 1 key but change the amount:
+
+```bash
+curl -i -X POST http://127.0.0.1:5000/process-payment -H "Content-Type: application/json" -H "Idempotency-Key: story-order-123" -d '{"amount":250,"currency":"RWF"}'
+```
+
+Expect `422 Unprocessable Entity` because the key was already used with a different request body. This is an idempotency conflict check, not a general fraud-detection system.
+
+### Bonus User Story: The In-Flight Check
+
+This single-line Bash command sends two identical requests concurrently, so no second terminal is needed for this test. It uses a fresh key; expect both requests to return `200 OK`, with one showing `X-Cache-Hit: false` and the other `X-Cache-Hit: true`.
+
+```bash
+curl -sS -i -X POST http://127.0.0.1:5000/process-payment -H "Content-Type: application/json" -H "Idempotency-Key: in-flight-order-456" -d '{"amount":75,"currency":"RWF"}' & curl -sS -i -X POST http://127.0.0.1:5000/process-payment -H "Content-Type: application/json" -H "Idempotency-Key: in-flight-order-456" -d '{"amount":75,"currency":"RWF"}' & wait
+```
 
 ## Design Decisions
 
