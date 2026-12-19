@@ -1,5 +1,6 @@
 import json
 import time
+from hashlib import sha256
 from threading import Condition
 
 from flask import Flask, jsonify, request
@@ -31,7 +32,12 @@ def process_payment():
     ):
         return jsonify({"error": "A positive amount and currency are required."}), 400
 
-    fingerprint = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    canonical_payload = json.dumps(
+        payload,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    fingerprint = sha256(canonical_payload.encode("utf-8")).hexdigest()
 
     with records_changed:
         while idempotency_key in records:
