@@ -6,26 +6,24 @@ A small Flask API that simulates payment processing and prevents duplicate proce
 
 The diagram below shows request validation, idempotency-key lookup, replay behavior, and payment processing.
 
-![Payment request flow chart](payment_request_flow_chart.png)
+<img src="payment_request_flow_chart.png" alt="Payment request flow chart" width="600">
 
 ## Setup Instructions
 
-Requires Python 3. Create and activate a virtual environment:
-
-```bash
-python -m venv .venv
-```
-
-On Windows PowerShell, activate it with `.\.venv\Scripts\Activate.ps1`. On macOS/Linux, activate with `source .venv/bin/activate`.
-
-Then install dependencies and start the development server:
+Requires Python 3. Clone the repository, then open a terminal in the `Idempotency-gateway` directory. Install the dependencies and start the server in this first terminal:
 
 ```bash
 python -m pip install -r requirements.txt
 python app.py
 ```
 
-The API will be available at `http://127.0.0.1:5000`. This uses Flask's development server and is intended for local evaluation, not production deployment.
+Leave the server running. The API will be available at `http://127.0.0.1:5000`. This uses Flask's development server and is intended for local evaluation, not production deployment.
+
+Open a second terminal to send requests. 
+
+```bash
+curl -X POST http://127.0.0.1:5000/process-payment -H "Content-Type: application/json" -H "Idempotency-Key: order-123" -d '{"amount":100,"currency":"RWF"}'
+```
 
 ## API Documentation
 
@@ -39,14 +37,7 @@ Required header:
 | --- | --- |
 | `Idempotency-Key` | A unique key identifying this payment attempt. |
 
-Request body must be a JSON object with a positive numeric `amount` and a non-empty string `currency`. Example:
-
-```bash
-curl -X POST http://127.0.0.1:5000/process-payment \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: order-123" \
-  -d '{"amount":100,"currency":"RWF"}'
-```
+Request body must be a JSON object with a positive numeric `amount` and a non-empty string `currency`. Use the platform-specific command above as an example. Send it again with the same key and body to verify that the saved response is replayed.
 
 Successful response (`200 OK`):
 
