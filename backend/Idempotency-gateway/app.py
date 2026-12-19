@@ -79,7 +79,11 @@ def process_payment():
         records[idempotency_key] = record
 
     try:
-        time.sleep(2)
+        print("Processing payment", end="", flush=True)
+        for _ in range(3):
+            time.sleep(0.7)
+            print(".", end="", flush=True)
+        print("\nPayment Complete!")
 
         response_body = {
             "message": f"Charged {amount:g} {currency.strip().upper()}"
