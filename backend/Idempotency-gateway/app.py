@@ -7,6 +7,8 @@ from flask import Flask, jsonify, request
 
 app = Flask(__name__)
 
+IDEMPOTENCY_TTL_SECONDS = 12 * 60 * 60
+
 records = {}
 records_changed = Condition()
 
@@ -40,6 +42,15 @@ def process_payment():
     fingerprint = sha256(canonical_payload.encode("utf-8")).hexdigest()
 
     with records_changed:
+        now = time.monotonic()
+        expired_keys = [
+            key
+            for key, saved in records.items()
+            if saved["state"] == "completed" and saved["expires_at"] <= now
+        ]
+        for key in expired_keys:
+            del records[key]
+
         while idempotency_key in records:
             saved = records[idempotency_key]
 
@@ -63,6 +74,7 @@ def process_payment():
             "status_code": None,
             "fingerprint": fingerprint,
             "state": "processing",
+            "expires_at": None,
         }
         records[idempotency_key] = record
 
@@ -78,6 +90,7 @@ def process_payment():
             record["body"] = response_body
             record["status_code"] = status_code
             record["state"] = "completed"
+            record["expires_at"] = time.monotonic() + IDEMPOTENCY_TTL_SECONDS
             records_changed.notify_all()
 
         return jsonify(response_body), status_code, {"X-Cache-Hit": "false"}
