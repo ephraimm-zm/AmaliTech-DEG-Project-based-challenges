@@ -6,7 +6,7 @@ A small Flask API that simulates payment processing and prevents duplicate proce
 
 The diagram below shows request validation, idempotency-key lookup, replay behavior, and payment processing.
 
-<img src="./backend/payment_request_flow_chart.png" alt="Payment request flow chart" width="600">
+<img src="./backend/Idempotency-gateway/payment_request_flow_chart.png" alt="Payment request flow chart" width="600">
 
 ## Setup Instructions
 
